@@ -138,7 +138,7 @@ def open_worker_lock(lock):
 
 
 def create(source,destination,pages='',ocr='auto',mode='auto',experimental_pipeline=False):
-    from .engine import registry,models
+    from .engine import registry,resolve_snapshot_assets
     source=Path(source).resolve();destination=Path(destination).resolve()
     if source.suffix.lower()!='.pdf' or not source.is_file():raise ValueError('PDF 파일을 선택하세요.')
     if not destination.is_dir():raise ValueError('결과 폴더가 없습니다.')
@@ -155,13 +155,15 @@ def create(source,destination,pages='',ocr='auto',mode='auto',experimental_pipel
     if mode=='hybrid' and not {'hy30b','qwen38'}<=reg['models'].keys():raise ValueError('Hy-MT2 30B와 Qwen 27B 모델이 모두 필요합니다.')
     if experimental_pipeline and mode!='hybrid':raise ValueError('실험 파이프라인은 하이브리드 방식에서 사용하세요.')
     model=copy.deepcopy(reg['models']['hy30b' if mode=='hybrid' else 'qwen38'])
+    snapshot=dict(model=model,runtime_dir=reg['runtime_dir'],runtime_release=reg['runtime_release'])
+    if mode=='hybrid':snapshot.update(editor=copy.deepcopy(reg['models']['qwen38']),mtp=True)
+    resolve_snapshot_assets(snapshot,reg)
     folder=root()/'jobs'/uuid.uuid4().hex;folder.mkdir(parents=True)
     shutil.copyfile(source,folder/'Original.pdf');sha=digest(source)
     if digest(folder/'Original.pdf')!=sha:raise RuntimeError('원본 복사 중 파일이 바뀌었습니다.')
     state=dict(protocol=PROTOCOL,ocr_revision=OCR_REVISION,mode=mode,id=folder.name,source=str(source),source_sha256=sha,title=source.stem,destination=str(destination),pages=pages,selected=selected,rotated_source_pages=rotated,
-        ocr=ocr,status='queued',stage='대기',progress=0,output=None,snapshot=dict(model=model,runtime_dir=reg['runtime_dir'],runtime_release=reg['runtime_release']),
+        ocr=ocr,status='queued',stage='대기',progress=0,output=None,snapshot=snapshot,
         upstream=read(project()/'upstream.lock.json'),created_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
-    if mode=='hybrid':state['snapshot'].update(editor=copy.deepcopy(reg['models']['qwen38']),mtp=True)
     if experimental_pipeline:
         state['snapshot']['experimental_pipeline']=True
         state['snapshot']['review_slots']=2
@@ -299,7 +301,7 @@ def revalidate_saved_output(folder,state,progress):
 
 
 def run(folder):
-    from .engine import LocalEngine
+    from .engine import LocalEngine,resolve_snapshot_assets
     folder=Path(folder).resolve()
     if folder.parent!=(root()/'jobs').resolve():raise ValueError('허용되지 않은 작업 경로')
     state=read(folder/'state.json')
@@ -347,6 +349,7 @@ def run(folder):
     try:
         if cancel():raise InterruptedError('취소됨')
         if revalidate_saved_output(folder,state,progress):return state
+        resolve_snapshot_assets(state.get('snapshot', {}))
         if digest(folder/'Original.pdf')!=state['source_sha256']:raise RuntimeError('작업 원본 해시 불일치')
         state['status']='preparing';state['progress']=0;state.pop('error',None);progress('글꼴·배치 모델 확인')
         with performance.measure('assets'):

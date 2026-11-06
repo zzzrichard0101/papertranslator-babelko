@@ -1,4 +1,4 @@
-"""Read-only reuse of installed local models; separate process and app data."""
+"""Run verified local models from the BabelKO installation."""
 import ctypes,json,os,secrets,socket,subprocess,time
 from ctypes import wintypes
 from pathlib import Path
@@ -37,11 +37,43 @@ class OwnedJob:
 
 
 def registry():
-    default=root()/'local_models.json'
-    if not default.exists():default=Path(os.environ['LOCALAPPDATA'])/'PaperTranslator/model_registry.json'
-    return read(Path(os.environ.get('BABELKO_MODEL_REGISTRY',default)))
+    path=Path(os.environ.get('BABELKO_MODEL_REGISTRY',root()/'local_models.json'))
+    if not path.is_file():
+        raise RuntimeError('새 앱의 로컬 모델이 설치되지 않았습니다. 모델 설치 명령을 실행하세요.')
+    return read(path)
 
 def models():return {k:v for k,v in registry().get('models',{}).items() if k in {'qwen38','hy30b','hy7b'}}
+
+
+def resolve_snapshot_assets(snapshot, installed=None):
+    """Rebind a saved job only to files with the same pinned model hashes."""
+    if not snapshot.get('model'):
+        return snapshot
+    installed = installed or registry()
+    for field in ('model', 'editor'):
+        model = snapshot.get(field)
+        if not model:
+            continue
+        path = Path(model['path'])
+        expected_size = (model.get('asset') or {}).get('size')
+        if path.is_file() and (expected_size is None or path.stat().st_size == expected_size):
+            continue
+        replacement = (installed.get('models') or {}).get(model.get('key'), {})
+        candidate = Path(replacement['path']) if replacement.get('path') else None
+        if (replacement.get('sha256') == model.get('sha256') and candidate is not None
+                and candidate.is_file() and (expected_size is None or candidate.stat().st_size == expected_size)):
+            model['path'] = str(candidate)
+            continue
+        name = (model.get('asset') or {}).get('name', path.name)
+        raise RuntimeError(f'로컬 모델 {name}을 찾을 수 없습니다. 새 앱에서 모델 설치 명령을 다시 실행하세요.')
+    runtime = Path(snapshot['runtime_dir'])
+    if not runtime.is_dir() or not next(runtime.rglob('llama-server.exe'), None):
+        replacement = Path(installed['runtime_dir']) if installed.get('runtime_dir') else None
+        if replacement is not None and replacement.is_dir() and next(replacement.rglob('llama-server.exe'), None):
+            snapshot['runtime_dir'] = str(replacement)
+        else:
+            raise RuntimeError('로컬 실행 엔진을 찾을 수 없습니다. 새 앱에서 모델 설치 명령을 다시 실행하세요.')
+    return snapshot
 
 
 class LocalEngine:

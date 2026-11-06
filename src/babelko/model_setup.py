@@ -141,21 +141,35 @@ def install(mode='hybrid',verify_only=False,home=None):
     registry_path=home/'local_models.json'
     existing=read(registry_path) if registry_path.is_file() else {}
     keys=['qwen38'] if mode=='qwen' else ['hy30b','qwen38']
-    runtime=Path(existing['runtime_dir']) if existing.get('runtime_dir') else home/'runtimes'/('llama-'+RUNTIME_RELEASE+'-cuda12')
+    runtime=home/'runtimes'/('llama-'+RUNTIME_RELEASE+'-cuda12')
     if not runtime_valid(runtime,existing):
         if verify_only:raise RuntimeError('CUDA 실행 엔진이 설치되지 않았거나 검증되지 않았습니다.')
-        runtime=home/'runtimes'/('llama-'+RUNTIME_RELEASE+'-cuda12')
         archives=[download(asset,home/'downloads') for asset in RUNTIME_ASSETS]
         unpack_runtime(archives,runtime)
-    models=dict(existing.get('models',{}))
+    previous_models=existing.get('models',{})
+    models={}
     for key in keys:
-        asset=MODEL_ASSETS[key];current=models.get(key,{})
-        path=Path(current['path']) if current.get('path') else home/'models'/asset['name']
+        asset=MODEL_ASSETS[key];current=previous_models.get(key,{})
+        path=home/'models'/asset['name']
         if not verified(path,asset):
             if verify_only:raise RuntimeError(f'{key} 모델이 설치되지 않았거나 SHA256이 다릅니다.')
-            path=download(asset,home/'models')
+            prior=Path(current['path']) if current.get('path') else None
+            if prior is not None and prior!=path and verified(prior,asset):
+                path.parent.mkdir(parents=True,exist_ok=True)
+                if shutil.disk_usage(path.parent).free<asset['size']+512*1024*1024:
+                    raise RuntimeError(f'저장 공간이 부족합니다: {path.parent}')
+                staged=path.with_suffix(path.suffix+'.copying')
+                try:
+                    shutil.copyfile(prior,staged)
+                    if not verified(staged,asset):raise RuntimeError(f'{key} 모델 복사 검증 실패')
+                    staged.replace(path)
+                finally:
+                    staged.unlink(missing_ok=True)
+            else:
+                path=download(asset,home/'models')
         models[key]=model_entry(key,asset,path)
-    result={**existing,'schema':2,'runtime_release':RUNTIME_RELEASE,'runtime_dir':str(runtime),'models':models}
+    result=dict(schema=2,runtime_release=RUNTIME_RELEASE,runtime_dir=str(runtime),
+                models=models,default_key='qwen38')
     if not verify_only:save(registry_path,result)
     print(json.dumps(dict(status='verified',mode=mode,models=keys,runtime_release=RUNTIME_RELEASE,
                           registry=str(registry_path)),ensure_ascii=False),flush=True)

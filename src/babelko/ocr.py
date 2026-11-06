@@ -1,5 +1,5 @@
 """Local searchable input for scans; original PDF remains separate."""
-import math,os,shutil,re,hashlib,json,uuid,statistics
+import math,shutil,re,hashlib,json,uuid,statistics
 from pathlib import Path
 import pymupdf as fitz
 from .storage import digest,save,read
@@ -29,8 +29,8 @@ def needs_ocr(page,mode):
 
 def data_path():
     from .storage import root
-    candidates=[root()/'assets/ocr',Path(os.environ['LOCALAPPDATA'])/'PaperTranslator/app-v0.5.10a1/_internal/papertranslator/ocr_models']
-    return next((p for p in candidates if (p/'eng.traineddata').is_file()),None)
+    path=root()/'assets/ocr'
+    return path if (path/'eng.traineddata').is_file() else None
 
 
 def prepare(source,destination,mode='auto',progress=print,cancel=lambda:False,selected=None,report_path=None):

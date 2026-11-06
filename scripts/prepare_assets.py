@@ -1,15 +1,7 @@
-import os,shutil
-from pathlib import Path
 from babelko.upstream import assets
-from babelko.storage import root,read,save,digest
+from babelko.storage import root,digest
 if __name__=='__main__':
-    previous=Path(os.environ['LOCALAPPDATA'])/'PaperTranslator/model_registry.json'
-    if previous.exists() and not (root()/'local_models.json').exists():save(root()/'local_models.json',read(previous))
-    from babelko.ocr import data_path,OCR_SHA
-    data=data_path()
-    if data and digest(data/'eng.traineddata')==OCR_SHA:
-        target=root()/'assets/ocr';target.mkdir(parents=True,exist_ok=True)
-        if data.resolve()!=target.resolve():shutil.copyfile(data/'eng.traineddata',target/'eng.traineddata')
+    from babelko.ocr import OCR_SHA
     target=root()/'assets/ocr';target.mkdir(parents=True,exist_ok=True)
     if not (target/'eng.traineddata').exists():
         import httpx
