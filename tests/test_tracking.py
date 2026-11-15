@@ -79,12 +79,13 @@ def test_old_semantic_certificate_cannot_reuse_completed_job(tmp_path,monkeypatc
     def state(revision):
         from babelko.references import REVISION as REFERENCES_REVISION
         from babelko.semantic_guards import REVISION as GUARDS_REVISION
+        from babelko.hybrid import OUTPUT_POLICY_REVISION
         from babelko.figure_legends import REVISION as FIGURE_REVISION
         from babelko.render_coverage import REVISION as RENDER_REVISION
         save(out/'FigureLegends.json',dict(revision=FIGURE_REVISION,status='passed'))
         save(out/'Quality.json',dict(meaning_assurance=dict(revision=revision),quantity_relations_revision=QUANTITY_RELATIONS_REVISION,references=dict(revision=REFERENCES_REVISION),
                 translation_guards=dict(revision=GUARDS_REVISION,validation_policy=VALIDATION_POLICY_REVISION),figures=dict(revision=FIGURE_REVISION,status='passed'),
-            rendered_prose=dict(revision=RENDER_REVISION)))
+            rendered_prose=dict(revision=RENDER_REVISION),hybrid_output_policy=OUTPUT_POLICY_REVISION))
         value=dict(protocol=PROTOCOL,ocr_revision=OCR_REVISION,mode='hybrid',status='completed',
             output=str(out),output_hashes={'Quality.json':digest(out/'Quality.json')},source_sha256=digest(folder/'Original.pdf'))
         save(folder/'state.json',value);return value
@@ -103,6 +104,11 @@ def test_old_semantic_certificate_cannot_reuse_completed_job(tmp_path,monkeypatc
     stale=read(out/'Quality.json');stale['quantity_relations_revision']='old-quantity-check'
     save(out/'Quality.json',stale);expected['output_hashes']['Quality.json']=digest(out/'Quality.json')
     save(folder/'state.json',expected)
+    with pytest.raises(RuntimeError,match='entered updated processing'):pipeline.run(folder)
+    value=state(REVISION)
+    stale=read(out/'Quality.json');stale['hybrid_output_policy']='old-literal-policy'
+    save(out/'Quality.json',stale);value['output_hashes']['Quality.json']=digest(out/'Quality.json')
+    save(folder/'state.json',value)
     with pytest.raises(RuntimeError,match='entered updated processing'):pipeline.run(folder)
     state('old-auditor')
     with pytest.raises(RuntimeError,match='entered updated processing'):pipeline.run(folder)
@@ -149,6 +155,7 @@ def test_experimental_completed_job_requires_current_spatial_and_context_evidenc
     from babelko.region_ledger import REVISION as REGIONS
     from babelko.document_context import REVISION as CONTEXT
     from babelko.semantic_guards import REVISION as GUARDS
+    from babelko.hybrid import OUTPUT_POLICY_REVISION
     from babelko.figure_legends import REVISION as FIGURES
     from babelko.render_coverage import REVISION as RENDER
     from babelko.policy import PROTOCOL,OCR_REVISION
@@ -164,7 +171,7 @@ def test_experimental_completed_job_requires_current_spatial_and_context_evidenc
         save(out/'Quality.json',dict(meaning_assurance=dict(revision=REVISION),quantity_relations_revision=QUANTITY_RELATIONS_REVISION,references=dict(revision=REFERENCES),
                 translation_guards=dict(revision=GUARDS,validation_policy=VALIDATION_POLICY_REVISION),figures=dict(revision=FIGURES,status='passed'),
             rendered_prose=dict(revision=RENDER),region_coverage=dict(revision=region_revision,status=region_status),
-            document_context=dict(revision=context_revision)))
+                document_context=dict(revision=context_revision),hybrid_output_policy=OUTPUT_POLICY_REVISION))
         state=dict(protocol=PROTOCOL,ocr_revision=OCR_REVISION,mode='hybrid',status='completed',snapshot=dict(experimental_pipeline=True),
             output=str(out),output_hashes={'Quality.json':digest(out/'Quality.json')},source_sha256=digest(folder/'Original.pdf'))
         save(folder/'state.json',state)

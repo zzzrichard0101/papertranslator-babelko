@@ -28,7 +28,7 @@ NUMBER_SPINE=re.compile(
     +PLACEHOLDER.pattern+
     r"|(?<![A-Za-z0-9])(?:\d+[A-Za-z][A-Za-z0-9]*|[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?|[+-]?\d+(?:\.\d+)?)(?![A-Za-z0-9])")
 VALIDATION_POLICY_REVISION='audited-heuristic-exception-10'
-OUTPUT_POLICY_REVISION='identifier-rows-and-code-4'
+OUTPUT_POLICY_REVISION='identifier-rows-and-code-5'
 SEGMENT_RECOVERY_REVISION='balanced-sentence-checkpoint-1'
 AUDITABLE_HEURISTICS=frozenset({'코드 함수 식별자 변경','한국어 문장 안에 영어 원문 구절 미번역','본문 과도 축약'})
 
@@ -75,7 +75,8 @@ def literal(source):
         return True
     # Benchmark tables can emit a row of unrelated dataset/model IDs as one
     # paragraph. Their exact spelling is data, even when the IDs are unique.
-    if (len(tokens)>=3 and all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/\-]*',token) for token in tokens)
+    if (len(tokens)>=3 and not text.endswith(('.', '!', '?'))
+        and all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._/\-]*',token) for token in tokens)
         and not any(token.lower() in {'the','and','for','with','from','this','that','is','are','was','were'} for token in tokens)):
         marked=sum(bool(re.search(r'\d|[._/\-]|[a-z][A-Z]|[A-Z]{2,}[a-z]',token)) for token in tokens)
         if marked>=2 and marked*2>=len(tokens):return True

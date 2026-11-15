@@ -312,9 +312,7 @@ def run(folder):
         if quality_path.is_file():
             quality=read(quality_path)
             revisions=check_revision_currency(state,quality)
-            # The shortcut preserves its existing policy: output_policy is
-            # checked by saved-PDF revalidation, not by this cache lookup.
-            current=all(value for name,value in revisions.items() if name!='output_policy')
+            current=all(revisions.values())
             current=current and quality.get('restored_original_index_pages',[])==scanned_index_pages(state,quality.get('references',{}))
             from .figure_legends import image_manifest_valid
             current=current and image_manifest_valid(out,quality.get('figures',{}),state['output_hashes'],verify_files=False)
@@ -483,7 +481,8 @@ def run(folder):
                 from .figure_legends import preserve as preserve_figures
                 from .layout_cache import native_layout_cache
                 from .region_ledger import capture as capture_regions
-                with capture_source_coverage(folder,input_pdf,cancel,scan_rows),preserve_references(folder),preserve_figures(folder),staged_layout(translator,switch_to_editor,progress) if state['mode']=='hybrid' else nullcontext(),native_layout_cache(folder,input_pdf,config,progress,performance),capture_regions(translator.region_ledger) if translator.experimental_pipeline else nullcontext(),track_translation_pages(current_pages):
+                from .rich_text import flatten_fragmented_styles
+                with capture_source_coverage(folder,input_pdf,cancel,scan_rows),preserve_references(folder),preserve_figures(folder),staged_layout(translator,switch_to_editor,progress) if state['mode']=='hybrid' else nullcontext(),native_layout_cache(folder,input_pdf,config,progress,performance),capture_regions(translator.region_ledger) if translator.experimental_pipeline else nullcontext(),flatten_fragmented_styles(),track_translation_pages(current_pages):
                     result=translate(config,layout_progress,cancel,lambda:[e.close() for e in active],on_event=native_event)
                 if cancel():raise InterruptedError('취소됨')
                 if result is None or not result.mono_pdf_path:raise RuntimeError('번역 PDF 생성 결과가 없습니다.')

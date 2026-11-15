@@ -19,7 +19,12 @@ def main(mode='qwen',experimental=False,diverse=False,source_override=None,pages
         command="New-Item -ItemType Junction -Path '"+str(home/'assets').replace("'","''")+"' -Target '"+str(prepared).replace("'","''")+"' | Out-Null"
         subprocess.run(['powershell','-NoProfile','-Command',command],check=True,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
     os.environ['BABELKO_HOME']=str(home)
-    registry=work/'models.json';save(registry,dict(runtime_dir='synthetic',runtime_release='synthetic',models=dict(qwen38=dict(id='synthetic-qwen',adapter='qwen',path='unused',sha256=uuid.uuid4().hex),hy30b=dict(id='synthetic-hy',adapter='hy',path='unused',sha256=uuid.uuid4().hex))))
+    # The production job creator verifies pinned model and runtime paths even
+    # when LocalEngine is replaced by the loopback fixture below.
+    fixture_model=work/'synthetic-model.gguf';fixture_model.write_bytes(b'synthetic model fixture')
+    fixture_runtime=work/'synthetic-runtime';fixture_runtime.mkdir()
+    (fixture_runtime/'llama-server.exe').write_bytes(b'synthetic runtime fixture')
+    registry=work/'models.json';save(registry,dict(runtime_dir=str(fixture_runtime),runtime_release='synthetic',models=dict(qwen38=dict(id='synthetic-qwen',adapter='qwen',path=str(fixture_model),sha256=uuid.uuid4().hex),hy30b=dict(id='synthetic-hy',adapter='hy',path=str(fixture_model),sha256=uuid.uuid4().hex))))
     os.environ['BABELKO_MODEL_REGISTRY']=str(registry)
     source=work/'Synthetic two column and scanned table.pdf'
     with fitz.open() as doc:

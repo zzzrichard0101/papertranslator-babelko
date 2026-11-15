@@ -264,6 +264,8 @@ def test_compact_program_fragments_and_identifier_series_are_literal():
     ):
         assert literal(source), source
     for prose in (
+        'Variety of mark-making present.',
+        'Model-specific performance improves.',
         'For each subject in range of the scanner, we measured signal strength.',
         'The model evaluates R1 and then reports a longer duration.',
         'If no subject has a matching record, the analysis is incomplete.',

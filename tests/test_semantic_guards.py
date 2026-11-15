@@ -45,6 +45,18 @@ def test_exact_terminology_repair_keeps_protected_structure():
     assert repair('The bound is non-increasing.','상한은 단조비감소한다.')=='상한은 단조비증가한다.'
 
 
+def test_chalk_pastel_material_is_not_changed_to_crayon():
+    source='Watercolor, chalk pastel.'
+    wrong='수채화, 크레용 파스텔.'
+    assert errors(source,wrong)
+    assert repair(source,wrong)=='수채화, 초크 파스텔.'
+    assert not errors(source,repair(source,wrong))
+    assert not errors('Crayon pastels are used.','크레용 파스텔을 사용한다.')
+    assert repair('Crayon pastels are used.','크레용 파스텔을 사용한다.')=='크레용 파스텔을 사용한다.'
+    both='Chalk pastel and crayon pastel have different textures.'
+    assert repair(both,'초크 파스텔과 크레용 파스텔은 질감이 다르다.')=='초크 파스텔과 크레용 파스텔은 질감이 다르다.'
+
+
 def test_open_ended_condition_keeps_its_scope_across_layout_lines():
     source='1: Build a tree by subdividing any node containing'
     wrong='1: 다음을 포함하는 모든 노드를 분할하여 트리를 구축한다.'

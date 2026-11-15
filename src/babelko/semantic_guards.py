@@ -5,11 +5,13 @@ unit is returned to the local editor with its complete source and context.
 """
 import re
 
-REVISION='technical-contradictions-8'
+REVISION='technical-contradictions-9'
 STYLE=re.compile(r"<style\s+id=['\"]\d+['\"]>|</style>")
 OPEN_STYLE=re.compile(r"<style\s+id=['\"]\d+['\"]>")
 TOKEN=re.compile(r'\{v\d+\}')
 TRAILING_ENGLISH=re.compile(r'\b(?:as|by|the|and|or|of|to|in|for|with|that|which|while|although)\s*$',re.I)
+CHALK_PASTEL=re.compile(r'\bchalk\s+pastels?\b',re.I)
+CRAYON_PASTEL=re.compile(r'크레용\s*파스텔')
 
 
 def errors(source,target):
@@ -55,6 +57,8 @@ def errors(source,target):
         found.append('규모 오류: orders of magnitude를 몇 배/수 배로 축소했습니다.')
     if re.search(r'\bgradient[ -]dependent\b',source,re.I) and re.search(r'경도에\s*의존',target):
         found.append('용어 오류: gradient-dependent의 gradient는 경도가 아니라 기울기입니다.')
+    if CHALK_PASTEL.search(source) and not re.search(r'\bcrayon\s+pastels?\b',source,re.I) and CRAYON_PASTEL.search(target):
+        found.append('재료 종류 오류: chalk pastel은 초크 파스텔이며 크레용 파스텔과 다릅니다.')
     if re.search(r'\bany\s+\w+(?:\s+\w+)?\s+containing\s*$',source,re.I) and re.search(r'포함하는\s*모든',target):
         found.append('열린 조건 범위 오류: any ... containing 뒤의 조건을 특정하지 않은 채 모든 대상으로 확대했습니다.')
     if re.search(r'[가-힣]',target) and TRAILING_ENGLISH.search(source) and TRAILING_ENGLISH.search(target):
@@ -108,6 +112,8 @@ def repair(source,target):
         target=re.sub(r'(?:몇|수)\s*배(?:나)?(?=\s*(?:더\s*)?(?:크|작))','여러 자릿수만큼',target)
     if re.search(r'\bgradient[ -]dependent\b',source,re.I):
         target=re.sub(r'경도에\s*의존','기울기에 의존',target)
+    if CHALK_PASTEL.search(source) and not re.search(r'\bcrayon\s+pastels?\b',source,re.I):
+        target=CRAYON_PASTEL.sub('초크 파스텔',target)
     if re.search(r'\bany\s+\w+(?:\s+\w+)?\s+containing\s*$',STYLE.sub('',source),re.I):
         target=re.sub(r'(?:다음을\s+)?포함하는\s*모든','다음을 포함하는 각각의',target)
     return target
