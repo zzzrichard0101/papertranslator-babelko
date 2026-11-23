@@ -6,10 +6,8 @@ from .storage import digest,save,read
 OCR_SHA='8280aed0782fe27257a68ea10fe7ef324ca0f8d85bd2fd145d1c2b560bcb66ba'
 
 
-def needs_ocr(page,mode):
-    if mode=='off':return False
-    if mode=='force':return True
-    text=page.get_text()
+def image_coverage(page):
+    """Fraction of the page covered by raster images, without double counting."""
     # Union, rather than sum: repeated/overlapping images must not make a
     # small illustration look like a full-page scan.
     boxes=[fitz.Rect(x['bbox']) & page.rect for x in page.get_image_info()]
@@ -21,7 +19,26 @@ def needs_ocr(page,mode):
         for lo,hi in intervals:
             height+=max(0,hi-max(lo,end));end=max(end,hi)
         area+=(right-left)*height
-    if area<=page.rect.get_area()*.6:return False
+    return area/page.rect.get_area() if page.rect.get_area() else 0
+
+
+def invisible_ocr(page):
+    """Recognize a searchable scan whose text layer cannot actually be seen."""
+    spans=[span for block in page.get_text('dict')['blocks']
+           for line in block.get('lines',[]) for span in line['spans']]
+    hidden=sum(len(re.findall(r'[A-Za-z]',span['text']))
+               for span in spans if span.get('alpha',255)<=10)
+    visible=sum(len(re.findall(r'[A-Za-z]',span['text']))
+                for span in spans if span.get('alpha',255)>10)
+    return hidden>=100 and hidden>=visible*3
+
+
+def needs_ocr(page,mode):
+    if mode=='off':return False
+    if mode=='force':return True
+    if image_coverage(page)<=.6:return False
+    if invisible_ocr(page):return True
+    text=page.get_text()
     compact=re.sub(r'\s','',text)
     fragmented=sum(len(re.sub(r'\s','',m[0])) for m in re.finditer(r'(?:\b[A-Za-z]\s+){4,}[A-Za-z]\b',text))
     return len(text.strip())<100 or (len(compact)>80 and fragmented/len(compact)>.12) or compact.count('\ufffd')>max(3,len(compact)*.02)

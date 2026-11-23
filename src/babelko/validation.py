@@ -11,12 +11,17 @@ def repeated_top_text(spans,page_height):
 
 def inspect_output(path,selected,extracted_pages=None,source_path=None):
     issues=[];pages=[]
-    inherited=[]
+    inherited=[];scan_sources=[]
     if source_path is not None:
+        from .ocr import image_coverage
         with fitz.open(source_path) as source:
             for source_index in selected:
                 source_page=source[source_index]
-                inherited.append(source_page.get_text(textpage=source_page.get_textpage(flags=fitz.TEXTFLAGS_TEXT)).count('\ufffd'))
+                source_text=source_page.get_text(textpage=source_page.get_textpage(flags=fitz.TEXTFLAGS_TEXT))
+                inherited.append(source_text.count('\ufffd'))
+                scan_sources.append((image_coverage(source_page)>.6,
+                                     len(re.findall(r'[A-Za-z]',source_text))>=100))
+    invisible_pages=[]
     with fitz.open(path) as doc:
         if len(doc)!=len(selected):issues.append(dict(code='page_count'))
         for i,page in enumerate(doc):
@@ -37,8 +42,16 @@ def inspect_output(path,selected,extracted_pages=None,source_path=None):
             source_count=inherited[i] if i<len(inherited) else 0
             if replacement_count>source_count:
                 issues.append(dict(code='new_replacement_glyph',page=i+1,count=replacement_count-source_count))
-            pages.append(dict(source_page=selected[i]+1 if i<len(selected) else None,korean_characters=len(re.findall(r'[가-힣]',text)),text_characters=len(text),outside_page=len(overflow),inherited_replacement_glyphs=min(replacement_count,source_count)))
-    return dict(status='passed' if not issues else 'failed',scope='page count, glyph extraction, page bounds and repeated top text; not semantic or full overlap certification',issues=issues,pages=pages)
+            korean_count=len(re.findall(r'[가-힣]',text))
+            hidden_korean=sum(len(re.findall(r'[가-힣]',span['text'])) for span in spans if span.get('alpha',255)<=10)
+            if i<len(scan_sources):
+                is_scan,searchable=scan_sources[i]
+                if is_scan and ((korean_count>=20 and hidden_korean>=korean_count*.8)
+                                or (searchable and korean_count<20)):
+                    invisible_pages.append(selected[i]+1)
+            pages.append(dict(source_page=selected[i]+1 if i<len(selected) else None,korean_characters=korean_count,text_characters=len(text),outside_page=len(overflow),inherited_replacement_glyphs=min(replacement_count,source_count)))
+    if invisible_pages:issues.append(dict(code='translated_text_invisible',count=len(invisible_pages),source_pages=invisible_pages))
+    return dict(status='passed' if not issues else 'failed',scope='page count, glyph extraction, page bounds, repeated top text and hidden Korean on scan-backed pages; not semantic or full overlap certification',issues=issues,pages=pages)
 
 
 

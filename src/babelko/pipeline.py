@@ -137,6 +137,34 @@ def open_worker_lock(lock):
     return lock_file
 
 
+def quality_issue_message(checks):
+    """Show affected units, not the number of grouped JSON issue entries."""
+    issues=checks.get('issues',[])
+    kinds=len({item.get('code') for item in issues})
+    labels={'translated_text_invisible':('보이지 않는 번역','쪽'),
+            'translation_failed':('미해결 번역','문단'),
+            'figure_legend_incomplete':('미완료 그림 설명','개')}
+    details=[]
+    for code,(label,unit) in labels.items():
+        count=sum(item.get('count',0) for item in issues if item.get('code')==code)
+        if count:details.append(f'{label} {count}{unit}')
+    detail=' · '.join(details)
+    return f"PDF는 저장됐지만 검증 문제 {kinds}종이 남았습니다"+(f" ({detail})" if detail else '')+'. Quality.json에서 위치와 원인을 확인하세요.'
+
+
+def input_needs_ocr_upgrade(folder,state):
+    """Do not reuse an older input that passed through invisible scan text."""
+    if state.get('ocr')=='off' or not (Path(folder)/'Input.pdf').is_file():return False
+    missing=set(state.get('selected',[]))-set(state.get('ocr_pages',[]))
+    if not missing:return False
+    from .ocr import needs_ocr
+    try:
+        with fitz.open(Path(folder)/'Original.pdf') as source:
+            return any(needs_ocr(source[index],state.get('ocr','auto')) for index in sorted(missing))
+    except (fitz.FileDataError,IndexError):
+        return False  # The normal source digest/open checks report corruption.
+
+
 def create(source,destination,pages='',ocr='auto',mode='auto',experimental_pipeline=False):
     from .engine import registry,resolve_snapshot_assets
     source=Path(source).resolve();destination=Path(destination).resolve()
@@ -198,6 +226,7 @@ def compose(original,korean,destination,selected):
 def revalidate_saved_output(folder,state,progress):
     """Recheck an intact saved export after a final-PDF QA failure or revision."""
     if state.get('status') not in {'failed','partial','completed'} or not state.get('output') or not state.get('output_hashes'):return False
+    if input_needs_ocr_upgrade(folder,state):return False
     out=Path(state['output'])
     names=('Original.pdf','Korean.pdf','Bilingual.pdf','Quality.json')
     if any(not (out/name).is_file() or digest(out/name)!=state['output_hashes'].get(name) for name in names):return False
@@ -295,7 +324,7 @@ def revalidate_saved_output(folder,state,progress):
         state['output_hashes']['Provenance.json']=digest(out/'Provenance.json')
     state['status']='completed' if checks['status']=='passed' else 'partial'
     if state['status']=='completed':state.pop('error',None)
-    else:state['error']=f"PDF는 생성했지만 검증 문제 {len(checks['issues'])}건이 남았습니다. Quality.json에서 위치와 원인을 확인하세요."
+    else:state['error']=quality_issue_message(checks)
     progress('저장된 PDF 재검증 완료' if state['status']=='completed' else 'PDF 저장됨 · 최종 검증 문제 있음',100)
     return True
 
@@ -306,7 +335,8 @@ def run(folder):
     if folder.parent!=(root()/'jobs').resolve():raise ValueError('허용되지 않은 작업 경로')
     state=read(folder/'state.json')
     if state.get('protocol')!=PROTOCOL or state.get('ocr_revision')!=OCR_REVISION:raise RuntimeError('이 작업의 처리 버전이 다릅니다. 원본으로 새 작업을 시작하세요.')
-    if state.get('status')=='completed' and state.get('output_hashes'):
+    ocr_upgrade=input_needs_ocr_upgrade(folder,state)
+    if state.get('status')=='completed' and state.get('output_hashes') and not ocr_upgrade:
         out=Path(state['output'])
         quality_path=out/'Quality.json'
         if quality_path.is_file():
@@ -354,7 +384,7 @@ def run(folder):
             prepare();asset_report=assets(progress)
         from .ocr import prepare as prepare_ocr
         input_pdf=folder/'Input.pdf'
-        if input_pdf.exists() and state.get('input_sha256'):
+        if input_pdf.exists() and state.get('input_sha256') and not ocr_upgrade:
             if digest(input_pdf)!=state['input_sha256']:raise RuntimeError('저장된 OCR 입력 해시 불일치')
         else:
             if input_pdf.exists():input_pdf.rename(folder/('Input-recovery-'+uuid.uuid4().hex[:8]+'.pdf'))
@@ -610,7 +640,7 @@ def run(folder):
             state['output_hashes'].update(figure_report['image_hashes'])
             state.update(output=str(out),status='completed' if checks['status']=='passed' else 'partial')
             if checks['status']=='passed':state.pop('error',None)
-            else:state['error']=f"PDF는 생성했지만 검증 문제 {len(checks['issues'])}건이 남았습니다. Quality.json에서 위치와 원인을 확인하세요."
+            else:state['error']=quality_issue_message(checks)
             progress('저장 완료' if checks['status']=='passed' else 'PDF 저장됨 · 검증 문제는 기록됨',100)
     except BaseException as exc:
         state.update(status='cancelled' if (cancel() or isinstance(exc,(InterruptedError,asyncio.CancelledError))) else 'failed',error=str(exc)[:800]);progress('취소됨' if state['status']=='cancelled' else '실패: '+str(exc)[:200])

@@ -37,7 +37,7 @@ def test_failed_final_pdf_qa_resumes_from_saved_export(tmp_path,monkeypatch,pers
     stages=[]
     assert revalidate_saved_output(folder,state,lambda message,percent:stages.append((message,percent)))
     assert state['status']==('partial' if persistent_issue else 'completed') and stages[-1][1]==100
-    if persistent_issue:assert '검증 문제 1건' in state['error']
+    if persistent_issue:assert '검증 문제 1종' in state['error']
     assert read(out/'Quality.json')['checks']['status']==('failed' if persistent_issue else 'passed')
     assert len(read(out/'Quality.json')['checks']['issues'])==int(persistent_issue)
     assert digest(out/'Quality.json')==state['output_hashes']['Quality.json']
@@ -131,6 +131,19 @@ def test_worker_lock_write_failure_removes_file(tmp_path,monkeypatch):
     with pytest.raises(OSError,match='disk full'):
         pipeline.open_worker_lock(lock)
     assert not lock.exists()
+
+
+def test_quality_message_counts_affected_units_instead_of_issue_entries():
+    from babelko.pipeline import quality_issue_message
+    checks=dict(issues=[dict(code='outside_page',page=1),dict(code='outside_page',page=2),
+                        dict(code='translated_text_invisible',count=353),
+                        dict(code='translation_failed',count=114),
+                        dict(code='figure_legend_incomplete',count=12)])
+    message=quality_issue_message(checks)
+    assert '4종' in message
+    assert '보이지 않는 번역 353쪽' in message
+    assert '미해결 번역 114문단' in message
+    assert '미완료 그림 설명 12개' in message
 
 
 def test_worker_lock_is_removed_when_state_writer_setup_fails(tmp_path,monkeypatch):
