@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from unittest.mock import patch
 from .storage import save
 
-REVISION='bibliography-original-and-contents-16'
+REVISION='bibliography-original-and-contents-18'
 TAGS=re.compile(r'<[^>]+>')
 HEADING=re.compile(r'^(?:(?:\d+(?:\.\d+)*|[A-Z])\.?\s+)?(?:references|bibliography|works cited|literature cited|참고\s*문헌)\s*[:.]?$',re.I)
 AUTHOR_YEAR=re.compile(r"\b[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÿ’'\-]+,\s+(?:[A-Z]\.\s*){1,3}(?:(?:,?\s*&\s*|,\s*)[A-ZÀ-ÖØ-Þ][A-Za-zÀ-ÿ’'\-]+,\s*(?:[A-Z]\.\s*){1,3})?\s*(?:\(Ed(?:s)?\.\)\.\s*)?\((?:18|19|20)\d{2}[a-z]?\)\.")
@@ -93,27 +93,48 @@ def select(docs):
     page_values=[[text(p) for p in getattr(page,'pdf_paragraph',[])] for page in pages]
     def dense_index(values):
         combined=' '.join(values)
-        return (len(re.findall(r'(?<![A-Za-z0-9])\d{1,4}(?:\s*[-–]\s*\d{1,4})?(?![A-Za-z0-9])',combined))>=40
+        locators=len(re.findall(r'(?<![A-Za-z0-9])\d{1,4}(?:\s*[-–]\s*\d{1,4})?(?![A-Za-z0-9])',combined))
+        return (locators>=12 and locators/max(len(combined),1)>=0.018
             and not any(entry(value) for value in values))
     dense=[dense_index(values) for values in page_values]
-    index_pages={i for i,values in enumerate(page_values) if dense[i] and any(
-        re.fullmatch(r'(?:\d{1,4}\s+)?Index',value,re.I) for value in values)}
-    # A first index page may have a visual title that the text layer misses.
-    # Its many locator numbers and the next page's explicit Index header give
-    # document-level evidence without assuming every numbered page is an index.
-    for seed in sorted(index_pages):
-        # Running "Index" headers may be missing on several initial scan
-        # pages. Walk through contiguous locator-dense pages, bounded so an
-        # unrelated numbered appendix cannot be swallowed indefinitely.
-        i=seed
-        for _ in range(12):
-            if not i or not dense[i-1]:break
-            i-=1;index_pages.add(i)
-    for i in range(1,len(pages)):
-        if i-1 in index_pages and dense[i]:index_pages.add(i)
+    index_pages=set()
+    for seed,values in enumerate(page_values):
+        standalone=any(re.fullmatch(r'(?:\d{1,4}\s+)?Index',value,re.I) for value in values[:3])
+        fused=dense[seed] and any(re.match(r'^Index\s+[A-Z]\b',value,re.I) for value in values)
+        if not (fused or standalone and (dense[seed] or any(dense[seed+1:seed+4]))):continue
+        index_pages.add(seed)
+        if dense[seed]:
+            for i in range(seed-1,max(-1,seed-13),-1):
+                if not dense[i]:break
+                index_pages.add(i)
+        gaps=0
+        for i in range(seed+1,len(pages)):
+            if any(getattr(p,'layout_label','')=='title' and
+                re.match(r'^(?:chapter|appendix|references|bibliography|discussion|conclusion)\b',value,re.I)
+                for p,value in zip(getattr(pages[i],'pdf_paragraph',[]),page_values[i])):break
+            if dense[i]:index_pages.add(i);gaps=0
+            else:
+                gaps+=1
+                if gaps>=2:break
+    # Book bibliographies can contain volumes, manuscripts and continuation
+    # rows that do not resemble journal citations. Two explicit backmatter
+    # headings establish their extent without guessing from individual rows.
+    bibliography_pages=set()
+    for seed,values in enumerate(page_values):
+        if not any(re.fullmatch(r'Bibliography',value,re.I) for value in values[:3]):continue
+        for end in range(seed+1,min(seed+151,len(pages))):
+            first=page_values[end][:3]
+            if any(re.match(r'^(?:appendix|chapter|notes|discussion|conclusion)\b',value,re.I)
+                   for value in first):break
+            if any(re.fullmatch(r'Index',value,re.I) for value in first):
+                bibliography_pages.update(range(seed,end));break
     for page_index,page in enumerate(pages):
         paragraphs=getattr(page,'pdf_paragraph',[])
         values=page_values[page_index]
+        if page_index in bibliography_pages:
+            selected.extend((page,p,'reference_section') for p in paragraphs)
+            active=False
+            continue
         if page_index in index_pages:
             selected.extend((page,p,'index_section') for p in paragraphs)
             active=False

@@ -142,6 +142,36 @@ def test_dense_index_keeps_locator_pages_original_when_first_header_is_missing()
     assert chosen==first+middle+second
 
 
+def test_title_only_index_spans_dense_pages_and_stops_at_new_section():
+    heading=paragraph('INDEX','title')
+    intro=paragraph('The following subjects are indexed under collective entries.')
+    locator=lambda word:[paragraph(f'{word} {i}, {i+20}, {i+30}') for i in range(12)]
+    first=locator('A')
+    second=locator('B')
+    next_section=paragraph('Chapter 1. Further reading','title')
+    numbered=locator('Chapter')
+    chosen=[p for _,p,_ in select(document([heading],[intro],first,second,[next_section],numbered))]
+    assert chosen==[heading]+first+second
+
+
+def test_book_bibliography_uses_explicit_index_boundary_for_volume_lists():
+    heading=paragraph('BIBLIOGRAPHY','title')
+    volume=paragraph('VOLUME II xi Morienus Romanus: Sermo de transmutatione metallorum')
+    continuation=paragraph('xii Rosarium philosophorum, manuscript description')
+    index=paragraph('INDEX','title')
+    chosen=[p for _,p,_ in select(document([heading],[volume],[continuation],[index]))]
+    assert chosen==[heading,volume,continuation]
+
+
+def test_book_bibliography_stops_before_an_intervening_appendix():
+    heading=paragraph('BIBLIOGRAPHY','title')
+    appendix=paragraph('Appendix A','title')
+    body=paragraph('The appendix explains the figures.')
+    index=paragraph('INDEX','title')
+    chosen=[p for _,p,_ in select(document([heading],[appendix,body],[index]))]
+    assert chosen==[]
+
+
 def test_damaged_leading_entry_and_interleaved_ocr_still_identify_a_bibliography():
     value=("<style id='1'>of </style>R. (2001). A handbook of inquiry. "
         'Author, W. (1989). Learning from experience. action research (pp. 250-260). '

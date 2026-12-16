@@ -102,7 +102,7 @@ def context_hints(prompt):
 def split_source(source,limit=1800):
     """Split at balanced sentence boundaries without changing rich styles."""
     if len(source)<=limit:return [source]
-    boundaries=[];depth=0
+    boundaries=[];style_boundaries=[];depth=0
     for match in re.finditer(r"<style\s+id=['\"]\d+['\"]>|</style>|(?<=[.!?;])\s+",source):
         if match[0].startswith('<style'):depth+=1
         elif match[0]=='</style>':
@@ -111,13 +111,18 @@ def split_source(source,limit=1800):
             # span. A boundary immediately after its closing tag keeps both
             # fragments balanced and leaves every original token untouched.
             before=source[:match.start()].rstrip()
+            if (depth==0 and not (re.search(r'\d\.$',before) and
+                    re.match(r'\{v\d+\}',source[match.end():]))):
+                style_boundaries.append(match.end())
             if depth==0 and before.endswith(('.', '?', '!')) and not re.search(r'\d\.$',before):
                 boundaries.append(match.end())
         elif depth==0:boundaries.append(match.end())
     result=[];start=0
     while len(source)-start>limit:
         choices=[b for b in boundaries if start<b<=start+limit]
-        end=max(choices) if choices else next((b for b in boundaries if b>start),len(source))
+        soft=[b for b in style_boundaries if start<b<=start+limit]
+        end=max(choices) if choices else (max(soft) if soft else next(
+            (b for b in sorted(set(boundaries+style_boundaries)) if b>start),len(source)))
         if end>=len(source):break
         result.append(source[start:end]);start=end
     result.append(source[start:])
@@ -652,17 +657,18 @@ class HybridTranslator(KoreanTranslator):
         """
         source=decode_font(record['source'])
         draft=record.get('final') or record.get('draft')
-        if (not isinstance(draft,str) or not KO.search(draft) or len(source)>900
-            or len(draft)>1600 or literal(source)):
+        if (not isinstance(draft,str) or not KO.search(draft) or len(source)>2600
+            or len(draft)>3200 or literal(source)):
             return False
         issues=errors(source,draft,record['label'])
         patchable={'숫자·부호·출현 수 불일치: 원문 숫자 표기를 그대로 유지하세요.',
-                   '보호 식별자 누락 또는 변경'}
+                   '보호 식별자 누락 또는 변경','한국어 본문에 새 중국어·일본어 문자',
+                   '한국어 문장 안에 영어 원문 구절 미번역','영어 본문·제목 미번역'}
         if not issues or len(issues)>2 or any(issue not in patchable for issue in issues):
             return False
         from .translator import numbers
         changed=sum((numbers(source)-numbers(draft)).values())+sum((numbers(draft)-numbers(source)).values())
-        if changed>8:
+        if changed>8 and any('숫자' in issue for issue in issues):
             return False
         self.stats['targeted_repair_attempts']=self.stats.get('targeted_repair_attempts',0)+1
         source_tokens=(record.get('source_profile') or source_profile(source))['locked_identifiers']
@@ -670,7 +676,7 @@ class HybridTranslator(KoreanTranslator):
                      SOURCE_NUMBERS=dict(numbers(source)),DRAFT_NUMBERS=dict(numbers(draft)),
                      LOCKED_IDENTIFIERS=source_tokens)
         messages=[dict(role='system',content=(
-            'Repair only the quoted numeric or identifier defect in DRAFT. '
+            'Repair only the quoted defect in the existing Korean DRAFT. '
             'Return one to four exact before/after replacements with a verbatim SOURCE evidence span for each. '
             'Each before string must occur exactly once in DRAFT. Preserve every other Korean clause, '
             'style tag and formula placeholder. If a local patch cannot safely fix all defects, return full. '
@@ -1056,7 +1062,9 @@ class HybridTranslator(KoreanTranslator):
             for n,record in enumerate(pending):
                 progress(f'실패 문단 자동 재교정 {round_id+1}/2 · {n+1}/{len(pending)}',85)
                 try:
-                    if not checked(record) or record_errors(record):self.recover_segments(record)
+                    if (not checked(record) or record_errors(record) or
+                        record.get('final_error')=='문장별 원문·번역 대조에서 반복 오류'):
+                        self.recover_segments(record)
                     self.ensure_assured(record)
                     if not literal(record['source']):self.stats['reviewed']+=1
                     self.checkpoint(record)

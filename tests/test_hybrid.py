@@ -307,6 +307,25 @@ def test_long_styled_sentences_split_only_after_complete_style_spans():
         "<style id='1'>Conjecture 2.</style>{v3}the authors explain this."]
 
 
+def test_long_styled_fragments_without_sentence_punctuation_can_be_split():
+    source=''.join(f"<style id='{i}'>"+'alchemical term '*22+'</style>' for i in (1,3,5))
+    parts=split_source(source,650)
+    assert len(parts)>1 and ''.join(parts)==source
+    assert all(part.count('<style')==part.count('</style>') for part in parts)
+
+
+def test_targeted_repair_handles_a_long_numeric_unit_and_new_han_text(tmp_path):
+    for key,source,draft,evidence,before,after in [
+        ('number','The method was tested. '*50+'Version 2.','이 방법을 시험했다. '*50+'버전 3.','Version 2','버전 3.','버전 2.'),
+        ('han','The method was tested.','이 方法을 시험했다.','method','方法','방법')]:
+        t=object.__new__(HybridTranslator);t.checkpoints=tmp_path;t.stats={};t.hard_failures=[]
+        t._request=lambda messages,schema:json.dumps(dict(id=0,decision='patch',patches=[
+            dict(evidence=evidence,before=before,after=after)]),ensure_ascii=False)
+        record=dict(key=key,source=source,label='text',draft=draft)
+        assert t.repair_structural_candidate(record)
+        assert not errors(source,record['final'])
+
+
 def test_job_checkpoint_replay_is_local_and_never_reuses_broken_draft(tmp_path):
     def instance():
         t=object.__new__(HybridTranslator);t.folder=tmp_path;t.checkpoints=tmp_path/'hybrid';t.checkpoints.mkdir(exist_ok=True)
@@ -612,6 +631,22 @@ def test_review_defers_one_bad_unit_processes_other_units_then_recovers(tmp_path
     assert events==['a','b','recover-a','a']
     assert t.phase=='replay' and not t.hard_failures and not a.get('final_error')
     assert read(tmp_path/'pending-review.json')['pending']==[]
+
+
+def test_meaning_failure_gets_fresh_segment_translation_before_final_deferral(tmp_path,monkeypatch):
+    t=object.__new__(HybridTranslator);t.folder=tmp_path;t.checkpoints=tmp_path;t.cancel=lambda:False
+    t.stats={'reviewed':0};t.hard_failures=[];events=[]
+    record=dict(key='meaning',source='The method never stops.',final='이 방법은 멈춘다.',label='text',context='')
+    t.units={'meaning':record};t.assurance_summary=lambda:dict(status='passed')
+    monkeypatch.setattr('babelko.assurance.checked',lambda _: [dict(verdict='contradiction')])
+    def ensure(item):
+        events.append('audit')
+        if len(events)==1:raise RuntimeError('문장별 원문·번역 대조에서 반복 오류')
+        t.clear_failure(item)
+    t.ensure_assured=ensure;t.recover_segments=lambda item:events.append('segment')
+    t.audit_batch=lambda items:None
+    t.review(lambda *_:None)
+    assert events==['audit','segment','audit']
 
 
 def test_unresolved_unit_uses_source_in_replay_and_remains_retryable(tmp_path):
